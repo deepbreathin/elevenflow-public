@@ -60,6 +60,29 @@ class FlowService : Service() {
     private lateinit var meterLp: WindowManager.LayoutParams
     private var session: Session? = null
 
+    // ---------- hardware button (e.g. a DJI mic's action button, forwarded by Phone Rules) ----------
+    private var stoppedAt = 0L
+    @Volatile private var inserting = false
+    @Volatile private var sendQueued = false
+    private val SEND_WINDOW_MS = 1000L
+
+    /** Press 1 starts, press 2 stops, a press within a second of stopping sends (Enter) once the text is in. */
+    fun button() = main.post {
+        val s = session
+        val now = SystemClock.uptimeMillis()
+        val recent = stoppedAt != 0L && now - stoppedAt <= SEND_WINDOW_MS
+        when {
+            s?.state == State.RECORDING -> { s.finish(); stoppedAt = now; bubble.buzz() }
+            recent -> {
+                stoppedAt = 0L; bubble.buzz()
+                if (s != null || inserting) sendQueued = true
+                else thread(name = "enter") { InsertService.instance?.send() }
+            }
+            s != null -> {}                       // still transcribing the last one
+            else -> { startSession(); bubble.buzz() }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -468,6 +491,7 @@ class FlowService : Service() {
         private fun failedAll(msg: String) {
             if (done) return
             done = true
+            sendQueued = false
             val partial = Settings.tidy(this@FlowService, joined(lastPartial))
             History.add(this@FlowService, History.Entry(id, partial, wav.absolutePath, ok = false))
             if (partial.isNotBlank()) clip(partial)
@@ -490,6 +514,7 @@ class FlowService : Service() {
                 // back after the bubble tap), so try again for ~2 s before falling back to the nudge
                 // ("Dictation ready").
                 val entryId = id
+                inserting = true
                 thread(name = "insert") {
                     var result = InsertService.instance?.insert(text)
                     var tries = 0
@@ -497,18 +522,20 @@ class FlowService : Service() {
                         Thread.sleep(250); tries++
                         result = InsertService.instance?.insert(text)
                     }
-                    if (result != InsertService.Result.OK) Nudge.ready(this@FlowService, entryId, text)
+                    if (result != InsertService.Result.OK) { sendQueued = false; Nudge.ready(this@FlowService, entryId, text) }
                     else {
                         Nudge.cancelResult(this@FlowService)
                         if (tries > 0) android.util.Log.i("ElevenFlow", "pasted on retry $tries")
+                        if (sendQueued) { sendQueued = false; Thread.sleep(150); InsertService.instance?.send() }
                     }
+                    inserting = false
                 }
             }
             end(if (retried) "Last: $ms ms (via saved recording)" else "Last: $ms ms after stop")
         }
 
         private fun finishSilently() {
-            done = true; scribe.close()
+            done = true; scribe.close(); sendQueued = false
             thread { wavReady.await(); wav.delete() }
             end("Last: heard nothing")
         }

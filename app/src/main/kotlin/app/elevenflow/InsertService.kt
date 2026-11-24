@@ -67,6 +67,29 @@ class InsertService : AccessibilityService() {
         return t
     }
 
+    /**
+     * "Press Enter" on the focused field: tap the app's own Send button in the same window if there is
+     * one (chat apps treat Enter as a new line), otherwise fire the keyboard's Enter/IME action.
+     */
+    fun send(): Boolean {
+        val node = focusedField() ?: return false
+        val root = node.window?.root ?: rootInActiveWindow
+        root?.let { sendButton(it) }?.let { if (it.performAction(ACTION_CLICK)) return true }
+        return node.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
+    }
+
+    private fun sendButton(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val label = (n.contentDescription ?: n.text)?.toString()?.trim()?.lowercase()
+        if (n.isVisibleToUser && n.isEnabled && !n.isEditable && label != null &&
+            (label == "send" || label.startsWith("send ") || label == "send message")) {
+            var c: AccessibilityNodeInfo? = n
+            while (c != null && !c.isClickable) c = c.parent
+            if (c != null) return c
+        }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> sendButton(c)?.let { return it } }
+        return null
+    }
+
     fun insert(raw: String): Result {
         val node = focusedField() ?: return Result.NO_FIELD
         val existing = realText(node)
