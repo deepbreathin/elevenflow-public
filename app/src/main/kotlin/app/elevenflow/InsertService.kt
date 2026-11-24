@@ -105,19 +105,47 @@ class InsertService : AccessibilityService() {
         if (text != raw) cm.setPrimaryClip(android.content.ClipData.newPlainText("dictation", text))
         val pasted = node.performAction(ACTION_PASTE)
         if (text != raw) cm.setPrimaryClip(android.content.ClipData.newPlainText("dictation", raw))   // clipboard keeps the clean text
-        if (pasted) return Result.OK
+        // Some fields (web pages in a WebView, e.g. Jot) answer "pasted" without inserting anything, so check
+        // the text really arrived. Fields that don't expose their text at all are trusted as before.
+        val exposesText = node.text != null
+        if (pasted && (!exposesText || landed(node, existing, raw))) { log("pasted"); return Result.OK }
+        log(if (pasted) "paste said ok but the text didn't arrive" else "paste refused")
 
+        // Set the text directly, built from what the field holds *now* (never an older copy).
+        node.refresh()
+        val now = realText(node)
+        if (exposesText && now != existing && landed(node, existing, raw)) { log("arrived late"); return Result.OK }
+        if (now != existing) { s = now.length; e = s }   // it changed under us: append at the end
+        val f2 = minOf(maxOf(0, minOf(s, e)), now.length); val t2 = minOf(maxOf(f2, maxOf(s, e)), now.length)
+        val head = now.substring(0, f2)
+        val piece = if (head.isNotEmpty() && !head.last().isWhitespace()) " $raw" else raw
         val args = Bundle().apply {
-            putCharSequence(ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, before + text + existing.substring(to))
+            putCharSequence(ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, head + piece + now.substring(t2))
         }
-        if (!node.performAction(ACTION_SET_TEXT, args)) return Result.REFUSED
-        val pos = from + text.length
+        if (!node.performAction(ACTION_SET_TEXT, args)) { log("set text refused"); return Result.REFUSED }
+        if (exposesText && !landed(node, now, raw)) { log("set text said ok but the text didn't arrive"); return Result.REFUSED }
+        log("set text")
+        val pos = f2 + piece.length
         node.performAction(ACTION_SET_SELECTION, Bundle().apply {
             putInt(ACTION_ARGUMENT_SELECTION_START_INT, pos)
             putInt(ACTION_ARGUMENT_SELECTION_END_INT, pos)
         })
         return Result.OK
     }
+}
+
+private fun log(msg: String) = android.util.Log.i("ElevenFlow", "insert: $msg")
+
+/** The dictated text is in the field now (polls briefly: web fields update a moment later). */
+private fun InsertService.landed(node: AccessibilityNodeInfo, before: String, raw: String): Boolean {
+    val probe = raw.trim().take(24)
+    for (i in 0 until 5) {
+        node.refresh()
+        val t = node.text?.toString() ?: return true
+        if (t != before && (probe.isEmpty() || t.contains(probe))) return true
+        Thread.sleep(80)
+    }
+    return false
 }
 
 private val COMMON_HINTS = setOf(
