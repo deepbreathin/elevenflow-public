@@ -75,6 +75,22 @@ class MainActivity : Activity() {
         toggle("Vibrate on start / stop", Settings.vibrate(this), "vibrate")
 
         heading("Dictation")
+        col.addView(TextView(this).apply { text = "Transcription model"; textSize = 16f })
+        val models = TranscriptionModel.values()
+        col.addView(android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, models.map { it.label })
+            setSelection(models.indexOf(Settings.transcriptionModel(this@MainActivity)))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                    Settings.put(this@MainActivity, "transcriptionModel", models[position].name)
+                }
+            }
+        })
+        col.addView(TextView(this).apply {
+            text = "Used for new dictations and saved recording retries. V3 may have different pricing."
+            textSize = 13f; alpha = 0.7f
+        })
         toggle("Prefer phone microphone (instead of headset)", getSharedPreferences("flow", MODE_PRIVATE).getBoolean("phoneMic", false), "phoneMic")
         col.addView(TextView(this).apply {
             text = "Android decides the actual route. Check the recording notification; if Android reports another microphone, recording stops. An unknown route cannot be verified."
@@ -288,7 +304,7 @@ class MainActivity : Activity() {
         label.text = "… transcribing"
         val kt = Settings.keyterms(this); val auto = Settings.autoLanguage(this)
         Thread {
-            val result = runCatching { Batch.transcribe(Settings.apiKey(this), java.io.File(e.audio!!), kt, auto, Settings.cleanSpeech(this))
+            val result = runCatching { ElevenLabsProvider.file(Settings.apiKey(this), java.io.File(e.audio!!), Settings.transcriptionModel(this), kt, auto, Settings.cleanSpeech(this))
                 .let { Settings.tidy(this, it) } }
             runOnUiThread {
                 result.onSuccess { t ->

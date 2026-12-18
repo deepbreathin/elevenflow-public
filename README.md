@@ -202,8 +202,8 @@ Add them under **Custom words**.
 Requirements: JDK 17 (the one bundled with Android Studio works) and the Android SDK (platform 34).
 
 ```bash
-git clone https://github.com/deepbreathin/elevenflow.git
-cd elevenflow
+git clone https://github.com/deepbreathin/elevenflow-public.git
+cd elevenflow-public
 echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # path to your Android SDK
 ./gradlew assembleDebug -PnoKey
 # → app/build/outputs/apk/debug/app-debug.apk
@@ -264,3 +264,17 @@ replay speed limits, placeholder text), Android background rules, and how to tes
 ## License
 
 [MIT](LICENSE)
+
+### Choosing a transcription model
+
+Under **Dictation → Transcription model**, choose ElevenLabs Scribe v2 or v3.
+Scribe v3 is the default; choose v2 at any time. V3 uses `scribe_v3_live` for
+live dictation and `scribe_v3` for saved recordings and retries. A dictation
+keeps its chosen model if live transcription falls back to the saved recording;
+manual retries use the current selection. Check ElevenLabs pricing before switching.
+Both choices require an ElevenLabs key. Other providers are not yet available.
+
+For developers, `TranscriptionProvider` and `LiveTranscription` in
+`Transcription.kt` define the live/file boundary. A new provider needs its own
+authentication, streaming protocol, file transcription, settings and selection;
+changing a model ID alone does not make a different provider compatible.

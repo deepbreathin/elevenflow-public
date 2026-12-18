@@ -21,9 +21,9 @@ object Batch {
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
-    fun transcribe(apiKey: String, wav: File, keyterms: List<String>, autoLanguage: Boolean, noVerbatim: Boolean = false): String {
+    fun transcribe(apiKey: String, wav: File, keyterms: List<String>, autoLanguage: Boolean, noVerbatim: Boolean = false, modelId: String = "scribe_v2"): String {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("model_id", "scribe_v2")
+            .addFormDataPart("model_id", modelId)
             .addFormDataPart("tag_audio_events", "false")
             .apply { if (!autoLanguage) addFormDataPart("language_code", "en") }
             .apply { if (noVerbatim) addFormDataPart("no_verbatim", "true") }

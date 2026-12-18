@@ -111,7 +111,11 @@ class FlowService : Service() {
         running = true
         instance = this
         getSharedPreferences("flow", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener)
-        addBubble()
+        // No "draw over apps" (or the OEM refused the window): stop quietly. A crash here would also
+        // kill the accessibility service in this process, and Android then turns auto-paste off.
+        try { addBubble() } catch (e: Exception) {
+            android.util.Log.w("ElevenFlow", "bubble window refused", e); stopSelf(); return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
@@ -341,7 +345,8 @@ class FlowService : Service() {
         private val wav = Recordings.newFile(this@FlowService, id)
         private val wavReady = java.util.concurrent.CountDownLatch(1)
         private val audio = java.io.ByteArrayOutputStream()
-        private val scribe = Scribe(listener, Settings.apiKey(this@FlowService), keyterms(), Settings.autoLanguage(this@FlowService),
+        private val model = Settings.transcriptionModel(this@FlowService)
+        private val scribe = ElevenLabsProvider.live(listener, Settings.apiKey(this@FlowService), model, keyterms(), Settings.autoLanguage(this@FlowService),
             Settings.cleanSpeech(this@FlowService))
         @Volatile private var liveDead = false
         private val segments = mutableListOf<String>()
@@ -443,7 +448,7 @@ class FlowService : Service() {
             thread { wavReady.await(); wav.delete() }
         }
 
-        private val listener get() = object : Scribe.Listener {
+        private val listener get() = object : TranscriptionListener {
             override fun onPartial(text: String) { lastPartial = text }
             override fun onCommitted(text: String) {
                 main.post {
@@ -480,7 +485,7 @@ class FlowService : Service() {
             thread(name = "batch") {
                 wavReady.await()
                 try {
-                    val text = Batch.transcribe(Settings.apiKey(this@FlowService), wav, kt, auto, Settings.cleanSpeech(this@FlowService))
+                    val text = ElevenLabsProvider.file(Settings.apiKey(this@FlowService), wav, model, kt, auto, Settings.cleanSpeech(this@FlowService))
                     main.post { if (text.isBlank()) finishSilently() else deliver(text, retried = true) }
                 } catch (e: Exception) {
                     main.post { failedAll(e.message ?: "network error") }

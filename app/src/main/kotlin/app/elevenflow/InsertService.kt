@@ -23,7 +23,11 @@ class InsertService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this; keyboardUp = null
         // Android binds this at boot and whenever our process restarts: bring the bubble back if it should be on.
-        if (Settings.wantOn(this) && !FlowService.running) {
+        // Only if the bubble can actually start: a crash here takes this service down with it, and Android
+        // then switches auto-paste off.
+        val canStart = android.provider.Settings.canDrawOverlays(this) &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (Settings.wantOn(this) && !FlowService.running && canStart) {
             try { startForegroundService(Intent(this, FlowService::class.java)) } catch (e: Exception) { Nudge.revive(this) }
         }
     }

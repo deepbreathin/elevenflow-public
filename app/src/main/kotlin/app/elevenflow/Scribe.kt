@@ -10,18 +10,12 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /** One ElevenLabs Scribe v2 Realtime session = one utterance. Audio sent before the socket opens is queued. */
-class Scribe(private val listener: Listener, apiKey: String, keyterms: List<String> = emptyList(), autoLanguage: Boolean = false,
-             noVerbatim: Boolean = false) {
-
-    interface Listener {
-        fun onPartial(text: String)
-        fun onCommitted(text: String)
-        fun onError(msg: String)
-    }
+class Scribe(private val listener: TranscriptionListener, apiKey: String, keyterms: List<String> = emptyList(), autoLanguage: Boolean = false,
+             noVerbatim: Boolean = false, modelId: String = "scribe_v2_realtime") : LiveTranscription {
 
     companion object {
         private const val URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime" +
-            "?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual"
+            "?audio_format=pcm_16000&commit_strategy=manual"
         private val http = OkHttpClient.Builder()
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .pingInterval(15, TimeUnit.SECONDS)
@@ -31,10 +25,10 @@ class Scribe(private val listener: Listener, apiKey: String, keyterms: List<Stri
     private val lock = Object()
     private var ready = false
     private val queue = ArrayList<String>()
-    var closed = false; private set
+    override var closed = false; private set
 
     private val ws: WebSocket = http.newWebSocket(
-        Request.Builder().url(URL + (if (autoLanguage) "" else "&language_code=en") + (if (noVerbatim) "&no_verbatim=true" else "") + keyterms.joinToString("") { "&keyterms=" + java.net.URLEncoder.encode(it, "UTF-8") }).header("xi-api-key", apiKey).build(),
+        Request.Builder().url(URL + "&model_id=" + java.net.URLEncoder.encode(modelId, "UTF-8") + (if (autoLanguage) "" else "&language_code=en") + (if (noVerbatim) "&no_verbatim=true" else "") + keyterms.joinToString("") { "&keyterms=" + java.net.URLEncoder.encode(it, "UTF-8") }).header("xi-api-key", apiKey).build(),
         object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 synchronized(lock) {
@@ -59,7 +53,7 @@ class Scribe(private val listener: Listener, apiKey: String, keyterms: List<Stri
             }
         })
 
-    fun send(pcm: ByteArray, commit: Boolean) {
+    override fun send(pcm: ByteArray, commit: Boolean) {
         val msg = JSONObject()
             .put("message_type", "input_audio_chunk")
             .put("audio_base_64", Base64.encodeToString(pcm, Base64.NO_WRAP))
@@ -69,7 +63,7 @@ class Scribe(private val listener: Listener, apiKey: String, keyterms: List<Stri
         synchronized(lock) { if (ready) ws.send(msg) else queue.add(msg) }
     }
 
-    fun close() {
+    override fun close() {
         closed = true
         ws.close(1000, null)
     }

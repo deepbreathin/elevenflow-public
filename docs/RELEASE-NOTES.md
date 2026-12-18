@@ -1,3 +1,9 @@
+## 0.26
+
+- Dictation defaults to Scribe v3 Live, with a setting to switch between v3 and v2.
+- Saved recording retries use the matching Scribe model; new provider interfaces prepare the app for future integrations.
+- Includes the hardware button, paste reliability, microphone preference and bubble startup fixes from 0.23–0.25.
+
 # Release notes
 
 Newest first. When you publish a release on GitHub, paste that version's section as its
